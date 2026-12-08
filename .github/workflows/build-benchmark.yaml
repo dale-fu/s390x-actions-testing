@@ -24,6 +24,7 @@ jobs:
     steps:
       - name: Build Redis from source
         run: |
+          set -e
           start=$SECONDS
           git clone --depth 1 --branch 7.4.0 https://github.com/redis/redis.git
           cd redis
@@ -53,6 +54,7 @@ jobs:
 
       - name: Build PostgreSQL from source
         run: |
+          set -e
           start=$SECONDS
           git clone --depth 1 --branch REL_17_0 https://github.com/postgres/postgres.git
           cd postgres
@@ -84,6 +86,7 @@ jobs:
 
       - name: Build Node.js from source
         run: |
+          set -e
           start=$SECONDS
           git clone --depth 1 --branch v22.0.0 https://github.com/nodejs/node.git
           cd node
@@ -110,6 +113,7 @@ jobs:
     steps:
       - name: Build multi-stage Go app container
         run: |
+          set -e
           mkdir -p /tmp/container-test && cd /tmp/container-test
 
           cat > main.go << 'EOF'
@@ -154,15 +158,22 @@ jobs:
 
       - name: Run and test container
         run: |
+          set -e
           docker run -d --name test-app -p 8080:8080 test-app:latest
           sleep 2
-          curl -s http://localhost:8080
+          response=$(curl -fsS http://localhost:8080)
+          echo "Response: ${response}"
           docker stop test-app
           docker rm test-app
-          echo "Container run: OK"
+          if [[ "${response}" != *"Hello from"* ]]; then
+            echo "ERROR: unexpected response from container"
+            exit 1
+          fi
+          echo "OK: container responded correctly"
 
       - name: Build Python app container
         run: |
+          set -e
           mkdir -p /tmp/python-test && cd /tmp/python-test
 
           cat > app.py << 'EOF'
@@ -210,6 +221,7 @@ jobs:
     steps:
       - name: Build containerd from source
         run: |
+          set -e
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libbtrfs-dev libseccomp-dev
 

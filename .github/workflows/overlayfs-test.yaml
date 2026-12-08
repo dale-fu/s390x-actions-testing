@@ -28,6 +28,7 @@ jobs:
 
       - name: Run mkosi sandbox
         run: |
+          set -e
           git clone https://github.com/systemd/mkosi
           cd mkosi
           mkdir lower upper work

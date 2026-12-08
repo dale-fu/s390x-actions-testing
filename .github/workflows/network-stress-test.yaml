@@ -29,11 +29,25 @@ jobs:
       - name: Parallel DNS resolution
         run: |
           echo "=== Concurrent DNS lookups ==="
-          for host in github.com download.docker.com ports.ubuntu.com registry-1.docker.io registry.k8s.io registry.fedoraproject.org quay.io; do
-            (nslookup "$host" && echo "DNS $host: OK") &
+          hosts=(github.com download.docker.com ports.ubuntu.com registry-1.docker.io registry.k8s.io registry.fedoraproject.org quay.io)
+          pids=()
+          for host in "${hosts[@]}"; do
+            nslookup "$host" > /dev/null 2>&1 &
+            pids+=($!)
           done
-          wait
-          echo "All DNS lookups completed"
+          fail=0
+          for i in "${!pids[@]}"; do
+            if wait "${pids[$i]}"; then
+              echo "OK: ${hosts[$i]} resolved"
+            else
+              echo "ERROR: ${hosts[$i]} failed to resolve"
+              fail=1
+            fi
+          done
+          if [ "$fail" -eq 1 ]; then
+            exit 1
+          fi
+          echo "All DNS lookups succeeded"
 
       - name: Parallel apt installs
         run: |
@@ -47,14 +61,25 @@ jobs:
       - name: Parallel docker pulls
         run: |
           echo "=== Concurrent docker pulls ==="
-          docker pull alpine:latest &
-          docker pull ubuntu:noble &
-          docker pull python:3.12-slim &
-          docker pull golang:1.22 &
-          docker pull node:20-slim &
-          wait
-          echo "All pulls completed"
+          images=(alpine:latest ubuntu:noble python:3.12-slim golang:1.22 node:20-slim)
+          pids=()
+          for image in "${images[@]}"; do
+            docker pull "$image" &
+            pids+=($!)
+          done
+          fail=0
+          for i in "${!pids[@]}"; do
+            if wait "${pids[$i]}"; then
+              echo "OK: pulled ${images[$i]}"
+            else
+              echo "ERROR: failed to pull ${images[$i]}"
+              fail=1
+            fi
+          done
           docker images
+          if [ "$fail" -eq 1 ]; then
+            exit 1
+          fi
 
       - name: Docker build with parallel stages
         run: |
@@ -80,21 +105,43 @@ jobs:
       - name: Parallel git clones
         run: |
           echo "=== Concurrent git clones ==="
-          git clone --depth 1 https://github.com/containerd/containerd /tmp/containerd &
-          git clone --depth 1 https://github.com/opencontainers/runc /tmp/runc &
-          git clone --depth 1 https://github.com/containernetworking/plugins /tmp/cni &
-          git clone --depth 1 https://github.com/kubernetes-sigs/cri-tools /tmp/cri &
-          git clone --depth 1 https://github.com/containers/podman /tmp/podman &
-          wait
-          echo "All clones completed"
+          urls=(
+            https://github.com/containerd/containerd
+            https://github.com/opencontainers/runc
+            https://github.com/containernetworking/plugins
+            https://github.com/kubernetes-sigs/cri-tools
+            https://github.com/containers/podman
+          )
+          dests=(/tmp/containerd /tmp/runc /tmp/cni /tmp/cri /tmp/podman)
+          pids=()
+          for i in "${!urls[@]}"; do
+            git clone --depth 1 "${urls[$i]}" "${dests[$i]}" &
+            pids+=($!)
+          done
+          fail=0
+          for i in "${!pids[@]}"; do
+            if wait "${pids[$i]}"; then
+              echo "OK: cloned ${urls[$i]}"
+            else
+              echo "ERROR: failed to clone ${urls[$i]}"
+              fail=1
+            fi
+          done
+          if [ "$fail" -eq 1 ]; then
+            exit 1
+          fi
 
       - name: Sustained download test
         run: |
           echo "=== Large file downloads ==="
+          fail=0
           for i in 1 2 3; do
             echo "Round $i..."
-            curl -sSL -o /dev/null -w "github.com: %{http_code} %{time_total}s\n" https://github.com
-            curl -sSL -o /dev/null -w "docker.com: %{http_code} %{time_total}s\n" https://download.docker.com
-            curl -sSL -o /dev/null -w "ubuntu:     %{http_code} %{time_total}s\n" http://ports.ubuntu.com
+            curl -fsSL -o /dev/null -w "github.com: %{http_code} %{time_total}s\n" https://github.com || { echo "ERROR: github.com failed on round $i"; fail=1; }
+            curl -fsSL -o /dev/null -w "docker.com: %{http_code} %{time_total}s\n" https://download.docker.com || { echo "ERROR: download.docker.com failed on round $i"; fail=1; }
+            curl -fsSL -o /dev/null -w "ubuntu:     %{http_code} %{time_total}s\n" http://ports.ubuntu.com || { echo "ERROR: ports.ubuntu.com failed on round $i"; fail=1; }
           done
-          echo "All downloads completed"
+          if [ "$fail" -eq 1 ]; then
+            exit 1
+          fi
+          echo "All downloads succeeded"

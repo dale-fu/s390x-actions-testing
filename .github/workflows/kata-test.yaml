@@ -24,6 +24,7 @@ jobs:
     steps:
       - name: Build pause-image
         run: |
+          set -e
           git clone https://github.com/kata-containers/kata-containers.git
           cd kata-containers
           sudo make pause-image-tarball-build

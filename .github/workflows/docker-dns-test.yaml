@@ -31,24 +31,37 @@ jobs:
     steps:
       - name: Container DNS
         run: |
+          set -e
+
           echo "=== docker version ==="
           docker version --format '{{.Server.Version}}'
 
           echo "=== musl container ==="
-          docker run --rm alpine getent hosts ports.ubuntu.com \
-            && echo "musl DNS: OK" || echo "musl DNS: FAILED"
+          if ! docker run --rm alpine getent hosts ports.ubuntu.com; then
+            echo "ERROR: musl DNS failed (expected to always work)"
+            exit 1
+          fi
+          echo "OK: musl DNS resolved"
 
           echo "=== glibc container ==="
-          docker run --rm ubuntu:22.04 getent hosts ports.ubuntu.com
-          echo "glibc DNS: OK"
+          if ! docker run --rm ubuntu:22.04 getent hosts ports.ubuntu.com; then
+            echo "ERROR: glibc DNS failed -- Docker seccomp regression? (see file header)"
+            exit 1
+          fi
+          echo "OK: glibc DNS resolved"
 
       - name: Docker build with apt-get update
         run: |
+          set -e
+
           echo "=== docker build ==="
           work=$(mktemp -d)
           cat > "$work/Dockerfile" <<'EOF'
           FROM ubuntu:22.04
           RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
           EOF
-          docker build -t docker-dns-smoke "$work"
-          echo "docker build: OK"
+          if ! docker build -t docker-dns-smoke "$work"; then
+            echo "ERROR: docker build failed"
+            exit 1
+          fi
+          echo "OK: docker build succeeded"

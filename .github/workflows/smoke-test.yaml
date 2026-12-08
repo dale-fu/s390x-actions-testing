@@ -37,13 +37,24 @@ jobs:
           echo
 
           echo "### SECURITY ###"
-          apparmor_status || true
+          apparmor_output=$(apparmor_status 2>&1 || true)
+          if ! echo "$apparmor_output" | grep -q "apparmor module is loaded"; then
+            echo "ERROR: AppArmor module is not loaded"
+            exit 1
+          fi
+          echo "OK: AppArmor module is loaded"
+          # Seccomp mode and the capability bounding set legitimately differ between
+          # container and VM runners by design -- informational only, not asserted.
           cat /proc/self/status | grep -i seccomp
           cat /proc/self/status | grep -i cap
           echo
 
           echo "### SUDO ###"
-          sudo -n true && echo "Passwordless sudo: OK" || echo "Passwordless sudo: FAILED"
+          if ! sudo -n true; then
+            echo "ERROR: passwordless sudo is not working"
+            exit 1
+          fi
+          echo "OK: passwordless sudo works"
           cat /etc/sudoers.d/runner 2>/dev/null || echo "No /etc/sudoers.d/runner file"
           echo
 
@@ -95,5 +106,14 @@ jobs:
           echo
 
           echo "### NETWORK (EXTERNAL) ###"
-          ping -c 3 google.ca || echo "ICMP blocked"
-          curl -I https://api.github.com
+          if ping -c 3 -W 2 google.ca > /dev/null 2>&1; then
+            echo "ERROR: ICMP succeeded, but it should be rejected by the egress allowlist"
+            exit 1
+          fi
+          echo "OK: ICMP correctly blocked"
+
+          if ! curl -fsS -o /dev/null -I https://api.github.com; then
+            echo "ERROR: could not reach GitHub API over HTTPS"
+            exit 1
+          fi
+          echo "OK: GitHub API reachable over HTTPS"

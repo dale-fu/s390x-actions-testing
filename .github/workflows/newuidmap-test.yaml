@@ -29,6 +29,7 @@ jobs:
     steps:
       - name: Rootless podman uid map
         run: |
+          set -e
           echo "=== identity ==="
           id
 
@@ -47,5 +48,8 @@ jobs:
           sudo apt-get install -y podman uidmap
 
           echo "=== podman unshare ==="
-          podman unshare true
-          echo "podman unshare: OK"
+          if ! podman unshare true; then
+            echo "ERROR: podman unshare failed (expected on containers due to the subuid range issue, see file header; should succeed on VMs)"
+            exit 1
+          fi
+          echo "OK: podman unshare succeeded"

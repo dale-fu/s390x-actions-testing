@@ -37,6 +37,8 @@ jobs:
       # Issue #43: Kata reported "no files at /lib/modules" and could not load kernel modules.
       - name: Kernel modules
         run: |
+          set -e
+
           echo "=== Loaded modules ==="
           lsmod | head -20
 
@@ -44,12 +46,14 @@ jobs:
           ls /lib/modules/$(uname -r)/kernel/ | head -10
 
           echo "=== Load a module ==="
-          sudo modprobe loop && echo "modprobe loop: OK"
-          lsmod | grep loop || echo "loop module is built-in (not loadable)"
+          sudo modprobe loop
+          echo "OK: modprobe loop succeeded"
+          lsmod | grep loop || echo "Note: loop module is built-in (not shown in lsmod, which is fine)"
 
       # Issue #43: mmdebstrap creates network namespaces that break DNS on container runners.
       - name: Network namespaces
         run: |
+          set -e
           sudo ip netns add test-ns
           sudo ip netns exec test-ns ip link set lo up
           sudo ip netns exec test-ns ip a
@@ -59,6 +63,7 @@ jobs:
       # Issue #43: Kata reported "Add an IP address (neither IPv4 nor IPv6)" fails.
       - name: IP address management
         run: |
+          set -e
           sudo ip link add dummy0 type dummy
           sudo ip addr add 192.168.99.1/24 dev dummy0
           sudo ip link set dummy0 up
@@ -90,6 +95,7 @@ jobs:
       # Issue #7: systemd/mkosi requires mount/umount and loopback devices for image builds.
       - name: Mount operations
         run: |
+          set -e
           sudo mkdir -p /mnt/test-tmpfs
           sudo mount -t tmpfs -o size=16M tmpfs /mnt/test-tmpfs
           echo "hello" | sudo tee /mnt/test-tmpfs/test.txt
@@ -101,6 +107,7 @@ jobs:
       # Issue #7: systemd/mkosi requires OverlayFS mounts on Btrfs.
       - name: OverlayFS mount
         run: |
+          set -e
           mkdir -p /tmp/overlay/{lower,upper,work,merged}
           echo "test" > /tmp/overlay/lower/file.txt
           sudo mount -t overlay overlay \
@@ -115,11 +122,14 @@ jobs:
       - name: Privileged Docker
         run: |
           docker run --privileged --rm alpine sh -c '
+            set -e
             echo "=== Inside privileged container ==="
             cat /proc/self/status | grep -i seccomp
             cat /proc/self/status | grep -i cap
-            ip link add dummy0 type dummy 2>/dev/null && echo "IP link in container: OK"
-            mount -t tmpfs tmpfs /tmp && echo "Mount in container: OK"
+            ip link add dummy0 type dummy
+            echo "IP link in container: OK"
+            mount -t tmpfs tmpfs /tmp
+            echo "Mount in container: OK"
           '
 
       # Issue #3: Falco requires delete_module syscall which seccomp blocks in containers.
@@ -146,6 +156,7 @@ jobs:
       # Issue #44: Confidential Containers needs dm-crypt and nbd kernel modules.
       - name: LUKS2 and nbd module
         run: |
+          set -e
           sudo modprobe dm_crypt && echo "dm_crypt: OK"
           sudo modprobe nbd && echo "nbd: OK"
           ls /dev/nbd0 && echo "/dev/nbd0: OK"
@@ -160,6 +171,7 @@ jobs:
       # On container runners, podman gets "socket: permission denied" for all DNS lookups.
       - name: Podman networking
         run: |
+          set -e
           if command -v podman &>/dev/null; then
             podman run --rm docker.io/library/alpine:latest nslookup google.com && echo "Podman DNS: OK"
           else
@@ -169,6 +181,7 @@ jobs:
       # Issue #68: Docker rlimit and sysctl access denied in LXC environments.
       - name: Docker rlimit and sysctl
         run: |
+          set -e
           docker run --rm --ulimit nofile=65536:65536 alpine sh -c 'ulimit -n && echo "rlimit: OK"'
           cat /proc/sys/net/ipv4/ip_unprivileged_port_start && echo "sysctl read: OK"
           echo "Docker rlimit/sysctl: OK"
@@ -191,9 +204,9 @@ jobs:
       # Issue #33, #110: Nested virtualization (KVM) for kernel testing and VM provisioning.
       - name: KVM availability
         run: |
-          if [ -e /dev/kvm ]; then
-            ls -la /dev/kvm
-            echo "KVM: available"
-          else
-            echo "KVM: not available (nested virt not supported)"
+          if [ ! -e /dev/kvm ]; then
+            echo "ERROR: KVM not available -- required for VM runners (nested virt)"
+            exit 1
           fi
+          ls -la /dev/kvm
+          echo "OK: KVM available"

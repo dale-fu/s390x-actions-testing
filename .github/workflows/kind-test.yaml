@@ -27,6 +27,7 @@ jobs:
     steps:
       - name: Build Kind from source
         run: |
+          set -e
           wget https://raw.githubusercontent.com/linux-on-ibm-z/scripts/master/Kind/0.33.0/build_kind.sh
 
           bash build_kind.sh -y
@@ -36,6 +37,7 @@ jobs:
           PATCH_URL: https://raw.githubusercontent.com/linux-on-ibm-z/scripts/master/Kind/0.33.0/patch
           REGISTRY: local
         run: |
+          set -e
           git clone -b v0.19.0 https://github.com/kubernetes/release.git
           cd release
           curl -s $PATCH_URL/release.patch | git apply --ignore-whitespace -
@@ -47,6 +49,7 @@ jobs:
         env:
           REGISTRY: local
         run: |
+          set -e
           export PATH=${PWD}/kind/bin:$PATH
           git clone -b v1.36.1 https://github.com/kubernetes/kubernetes.git
           cd kubernetes
@@ -59,6 +62,7 @@ jobs:
         env:
           REGISTRY: local
         run: |
+          set -e
           export PATH=${PWD}/kind/bin:$PATH
 
           kind create cluster --image=${REGISTRY}/kindest/node:latest
