@@ -10,8 +10,10 @@ jobs:
       fail-fast: false
       matrix:
         runner:
+          - ubuntu-22.04
           - ubuntu-24.04
           - ubuntu-26.04
+          - ubuntu-22.04-arm
           - ubuntu-24.04-arm
           - ubuntu-26.04-arm
           - ubuntu-22.04-s390x
@@ -106,11 +108,12 @@ jobs:
           echo
 
           echo "### NETWORK (EXTERNAL) ###"
-          if ping -c 3 -W 2 google.ca > /dev/null 2>&1; then
+          ping -c 3 -W 2 google.ca > /dev/null 2>&1 && icmp_result=succeeded || icmp_result=blocked
+          echo "ICMP: $icmp_result"
+          if [[ "${{ matrix.runner }}" == *s390x* && "$icmp_result" == "succeeded" ]]; then
             echo "ERROR: ICMP succeeded, but it should be rejected by the egress allowlist"
             exit 1
           fi
-          echo "OK: ICMP correctly blocked"
 
           if ! curl -fsS -o /dev/null -I https://api.github.com; then
             echo "ERROR: could not reach GitHub API over HTTPS"

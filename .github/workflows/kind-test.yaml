@@ -20,7 +20,8 @@ jobs:
         runner:
           - ubuntu-22.04-s390x-vm
           - ubuntu-24.04-s390x-vm
-          - ubuntu-26.04-s390x-vm
+          # ubuntu-26.04-s390x-vm omitted: build_kind.sh doesn't support 26.04 yet.
+          # Re-add once the linux-on-ibm-z build script gains 26.04 support.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
 

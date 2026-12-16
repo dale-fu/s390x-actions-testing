@@ -1,11 +1,11 @@
 # This workflow to test kernel modules and syscall privileges for falcosecurity's actions workflow.
-# Actual Output:
-# res = -1, errno = 38, strerror = Function not implemented
-# Expected Output:
-# res = -1, errno = 2, strerror = No such file or directory
-# Container runners are expected to fail here: seccomp blocks delete_module
-# so the syscall returns ENOSYS instead of reaching the kernel. VM runners
-# should pass.
+# Expected outcome per runner type (see matrix.expect):
+#   VM runners        -> pass: delete_module reaches the kernel and returns
+#                        res = -1, errno = 2, strerror = No such file or directory
+#   Container runners -> fail: seccomp blocks delete_module, so the syscall returns
+#                        res = -1, errno = 38, strerror = Function not implemented
+# The job only goes red when the observed result differs from the expectation,
+# including a container runner that starts passing (flip its expect to "pass").
 # Issue: https://github.com/IBM/actionspz/issues/3
 name: falcosecurity-test
 
@@ -17,22 +17,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner:
-          - ubuntu-22.04-s390x
-          - ubuntu-22.04-s390x-vm
-          - ubuntu-24.04-s390x
-          - ubuntu-24.04-s390x-vm
-          - ubuntu-26.04-s390x
-          - ubuntu-26.04-s390x-vm
+        include:
+          - runner: ubuntu-22.04-s390x
+            expect: fail
+          - runner: ubuntu-22.04-s390x-vm
+            expect: pass
+          - runner: ubuntu-24.04-s390x
+            expect: fail
+          - runner: ubuntu-24.04-s390x-vm
+            expect: pass
+          - runner: ubuntu-26.04-s390x
+            expect: fail
+          - runner: ubuntu-26.04-s390x-vm
+            expect: pass
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
 
-    steps:      
+    steps:
       - name: Install deps ⛓️
         run: |
           sudo apt update && sudo apt install -y --no-install-recommends build-essential
 
-      - name: Create and run executable
+      - name: Build test executable
         run: |
           cat > test_delete_module.c << 'EOF'
           #include <fcntl.h>
@@ -46,10 +52,38 @@ jobs:
           int main() {
             long res = syscall(__NR_delete_module, "non_existing_path", O_NONBLOCK);
             printf("res = %ld, errno = %d, strerror = %s\n", res, errno, strerror(errno));
+            fflush(stdout); /* assert() aborts without flushing stdio buffers */
             assert(res == -1 && errno == ENOENT);
             printf("Assertion passed!\n");
             return 0;
           }
           EOF
           gcc test_delete_module.c -o test_delete_module
-          sudo ./test_delete_module
+
+      - name: Run executable and check expected outcome
+        env:
+          EXPECT: ${{ matrix.expect }}
+        run: |
+          set +e
+          output=$(sudo ./test_delete_module 2>&1)
+          rc=$?
+          echo "${output}"
+          echo "exit code: ${rc}, expected outcome: ${EXPECT}"
+
+          if [ "${EXPECT}" = "pass" ]; then
+            if [ "${rc}" -ne 0 ]; then
+              echo "ERROR: expected delete_module to reach the kernel (ENOENT), but the test failed"
+              exit 1
+            fi
+            echo "OK: delete_module reached the kernel as expected"
+          else
+            if [ "${rc}" -eq 0 ]; then
+              echo "ERROR: expected seccomp to block delete_module (ENOSYS), but the test passed -- set expect: pass for this runner"
+              exit 1
+            fi
+            if ! grep -q 'errno = 38' <<<"${output}"; then
+              echo "ERROR: test failed, but not with the expected ENOSYS (errno = 38) signature"
+              exit 1
+            fi
+            echo "OK: delete_module blocked by seccomp (ENOSYS) as expected"
+          fi

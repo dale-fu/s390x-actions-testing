@@ -1,7 +1,8 @@
 # This workflow to test mmdebstrap in Docker with SYS_ADMIN capability.
-# When SYS_ADMIN is granted, mmdebstrap creates its own network namespace
-# which breaks DNS resolution on container runners due to LXD networking limitations.
-# Container runners are therefore expected to fail here; VM runners should pass.
+# When SYS_ADMIN is granted, mmdebstrap creates its own network namespace,
+# which broke DNS resolution on container runners under the old LXD backend.
+# Now on Incus, all runners pass.
+# The job only goes red when the observed result differs from matrix.expect.
 # Issue: https://github.com/IBM/actionspz/issues/43
 name: mmdebstrap-test
 
@@ -13,20 +14,51 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner:
-          - ubuntu-22.04-s390x
-          - ubuntu-22.04-s390x-vm
-          - ubuntu-24.04-s390x
-          - ubuntu-24.04-s390x-vm
-          - ubuntu-26.04-s390x
-          - ubuntu-26.04-s390x-vm
+        include:
+          - runner: ubuntu-22.04-s390x
+            expect: pass
+          - runner: ubuntu-22.04-s390x-vm
+            expect: pass
+          - runner: ubuntu-24.04-s390x
+            expect: pass
+          - runner: ubuntu-24.04-s390x-vm
+            expect: pass
+          - runner: ubuntu-26.04-s390x
+            expect: pass
+          - runner: ubuntu-26.04-s390x-vm
+            expect: pass
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
 
     steps:
       - name: Test mmdebstrap
+        env:
+          EXPECT: ${{ matrix.expect }}
         run: |
+          set +e
           docker run --rm --cap-add SYS_ADMIN --cap-add SYS_CHROOT --cap-add MKNOD --security-opt apparmor=unconfined -v /tmp:/tmp ubuntu:noble bash -c '
             apt-get update && apt-get install -y iproute2 iputils-ping mmdebstrap &&
             mmdebstrap --mode=root --arch=s390x --variant=required noble /tmp/rootfs \
-              --setup-hook="bash -c \"echo === ip a === >&2; ip a >&2; echo === resolv.conf === >&2; cat /etc/resolv.conf >&2; echo === apt test === >&2; apt-get update >&2\""'
+              --setup-hook="bash -c \"echo === ip a === >&2; ip a >&2; echo === resolv.conf === >&2; cat /etc/resolv.conf >&2; echo === apt test === >&2; apt-get update >&2\""' 2>&1 | tee mmdebstrap.log
+          rc=${PIPESTATUS[0]}
+          echo "exit code: ${rc}, expected outcome: ${EXPECT}"
+
+          if [ "${EXPECT}" = "pass" ]; then
+            if [ "${rc}" -ne 0 ]; then
+              echo "ERROR: expected mmdebstrap to succeed, but it failed"
+              exit 1
+            fi
+            echo "OK: mmdebstrap succeeded as expected"
+          else
+            if [ "${rc}" -eq 0 ]; then
+              echo "ERROR: expected DNS to break inside the mmdebstrap network namespace, but mmdebstrap succeeded -- set expect: pass for this runner"
+              exit 1
+            fi
+            # Only count the failure as expected if DNS failed inside the setup hook
+            # (after the "=== apt test ===" marker), not during the outer apt-get install.
+            if ! sed -n '/=== apt test ===/,$p' mmdebstrap.log | grep -qE 'Temporary failure resolving|Could not resolve'; then
+              echo "ERROR: mmdebstrap failed, but not with the expected DNS resolution failure inside the setup hook"
+              exit 1
+            fi
+            echo "OK: DNS failed inside the mmdebstrap network namespace as expected"
+          fi
